@@ -71,7 +71,7 @@ clean/zillow_zori/snapshot_month=YYYY-MM/zori_nyc_nj.parquet   one row per ZIP p
 
 | Phase | What was done | Data volume | Problems and fixes |
 | --- | --- | --- | --- |
-| 1 | | | |
+| 1 | Airflow DAG loads Zillow rent data to S3 | 21,935 rows, 391 ZIP codes (NJ 239, NYC 152), Jan 2015 to Nov 2026 | Only about 39% of ZIP-month pairs have a value, because Zillow leaves months without enough data blank |
 
 ## Data sources
 
