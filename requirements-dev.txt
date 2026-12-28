@@ -1,0 +1,9 @@
+# For tests and the notebook on your own machine. Airflow itself runs in Docker.
+boto3
+jupyter
+matplotlib
+pandas
+pyarrow
+pytest
+requests
+ruff

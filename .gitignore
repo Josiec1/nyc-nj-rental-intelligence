@@ -1,0 +1,25 @@
+# secrets
+.env
+*.pem
+*accessKeys*.csv
+
+# local data and logs
+data/*
+logs/*
+!data/.gitkeep
+!logs/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# later phases
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+.DS_Store
+plan.docx
