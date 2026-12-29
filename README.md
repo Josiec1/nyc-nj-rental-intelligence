@@ -4,7 +4,8 @@ A data platform that combines rent, crime, census and subway data to score
 neighborhoods in New York City and New Jersey.
 
 **Status:** phase 3 of 6. Rent, crime and census data load into S3, and a Spark job finds the
-neighborhood of each NYPD complaint. Everything else is planned.
+neighborhood of each NYPD complaint. The results can be queried with SQL in Athena.
+Everything else is planned.
 
 ## Architecture
 
@@ -18,7 +19,7 @@ flowchart LR
     A --> S3[(S3: raw / clean)]
     SS -.-> S3
     S3 --> SP[PySpark] --> S3
-    S3 -.-> G[Glue + Athena]
+    S3 --> G[Glue + Athena]
     S3 -.-> D[Snowflake + dbt] -.-> ST[Streamlit]
 ```
 
@@ -27,7 +28,7 @@ Solid lines are built. Dotted lines are planned.
 ## Run it
 
 Needs Docker Desktop with at least 6 GB of memory, an S3 bucket, and an IAM user
-with the policy in `infra/s3_policy.json`.
+with the policies in `infra/`.
 
 ```bash
 cp .env.example .env        # then fill in the AWS keys and bucket name
@@ -95,6 +96,9 @@ state/nypd_complaints.json                                     watermark: last m
   cluster by changing `--master`.
 - **Checked before publishing.** The clean data is only uploaded if every row is
   accounted for: located, without coordinates, or outside all neighborhoods.
+- **Table definitions in code, no crawler.** The Glue tables are created with SQL from
+  `include/athena.py`. The types are exact, the definitions are in git, and partition
+  projection makes new months visible without any extra step.
 - **NYC and NJ crime have different detail.** NYC publishes every complaint with
   coordinates. NJ publishes yearly counts per police department, which are matched to
   Census towns by name. The scores have to respect that difference.
@@ -109,7 +113,7 @@ state/nypd_complaints.json                                     watermark: last m
 | --- | --- | --- | --- |
 | 1 | Airflow DAG loads Zillow rent data to S3 | 21,935 rows, 391 ZIP codes (NJ 239, NYC 152), Jan 2015 to Nov 2026 | Only about 39% of ZIP-month pairs have a value, because Zillow leaves months without enough data blank |
 | 2 | Incremental load of NYPD complaints and yearly loads of Census ACS and NJ crime data | 10,498,545 complaints, Jan 2006 to Sep 2026 (249 months, 260 MB); 2,327 NYC tracts and 564 NJ municipalities; NJ crime counts for 472 to 487 towns a year, 2020 to 2024 | First run loaded 249 months, second run only 3 (147,032 rows). 1,106 rows repeat a complaint number in the source, to be removed in the Spark step |
-| 3 | PySpark job cleans NYPD complaints, removes duplicates and finds the neighborhood of each one | 10,497,439 complaints, 99.99% matched to 257 neighborhoods, in 1.9 minutes on a laptop | Only 198,141 different locations, so each one is tested once instead of 10 million checks. 508 rows have no coordinates and 955 fall outside every neighborhood |
+| 3 | PySpark job cleans NYPD complaints, removes duplicates and finds the neighborhood of each one; 7 Glue tables make the data queryable with SQL in Athena | 10,497,439 complaints, 99.99% matched to 257 neighborhoods, in 1.9 minutes on a laptop | Only 198,141 different locations, so each one is tested once instead of 10 million checks. 508 rows have no coordinates and 955 fall outside every neighborhood |
 
 ## Data sources
 
