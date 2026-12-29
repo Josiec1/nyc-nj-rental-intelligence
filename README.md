@@ -3,7 +3,7 @@
 A data platform that combines rent, crime, census and subway data to score
 neighborhoods in New York City and New Jersey.
 
-**Status:** phase 2 of 6. Rent, NYC crime and census data load into S3; everything else is planned.
+**Status:** phase 2 of 6. Rent, crime and census data load into S3; everything else is planned.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ flowchart LR
     Z[Zillow ZORI] --> A[Airflow]
     N[NYPD complaints] --> A
     C[Census ACS] --> A
-    J[NJ crime totals] -.-> A
+    J[NJ State Police reports] --> A
     M[MTA GTFS-Realtime] -.-> K[Kafka API / Redpanda] -.-> SS[Spark Structured Streaming]
     A --> S3[(S3: raw / clean)]
     SS -.-> S3
@@ -62,6 +62,8 @@ clean/zillow_zori/snapshot_month=YYYY-MM/zori_nyc_nj.parquet   one row per ZIP p
 raw/nypd_complaints/report_month=YYYY-MM/complaints.parquet    one row per complaint, as received
 raw/census_acs/acs_year=YYYY/responses.json                    original API answers
 clean/census_acs/acs_year=YYYY/acs.parquet                     one row per NYC tract or NJ town
+raw/nj_ucr/report_year=YYYY/report.xlsx                        original Excel report
+clean/nj_crime/report_year=YYYY/nj_crime.parquet               one row per NJ town with its own police
 state/nypd_complaints.json                                     watermark: last month loaded
 ```
 
@@ -80,6 +82,12 @@ state/nypd_complaints.json                                     watermark: last m
 - **Row counts are checked against the source.** A month is only written if the number
   of downloaded rows matches `count(*)` in the API.
 - **No suspect or victim details.** The score does not need them, so they are not stored.
+- **NYC and NJ crime have different detail.** NYC publishes every complaint with
+  coordinates. NJ publishes yearly counts per police department, which are matched to
+  Census towns by name. The scores have to respect that difference.
+- **Unknown is not zero.** NJ towns without their own police are left out instead of
+  shown as crime free, and `months_reported` marks departments that sent only part of
+  a year.
 - **LocalExecutor.** One machine does not need Celery, Redis and separate workers.
 
 ## Build log
@@ -87,7 +95,7 @@ state/nypd_complaints.json                                     watermark: last m
 | Phase | What was done | Data volume | Problems and fixes |
 | --- | --- | --- | --- |
 | 1 | Airflow DAG loads Zillow rent data to S3 | 21,935 rows, 391 ZIP codes (NJ 239, NYC 152), Jan 2015 to Nov 2026 | Only about 39% of ZIP-month pairs have a value, because Zillow leaves months without enough data blank |
-| 2 | Incremental load of NYPD complaints and yearly load of Census ACS data | 10,498,545 complaints, Jan 2006 to Sep 2026 (249 months, 260 MB); 2,327 NYC tracts and 564 NJ municipalities | First run loaded 249 months, second run only 3 (147,032 rows). 1,106 rows repeat a complaint number in the source, to be removed in the Spark step |
+| 2 | Incremental load of NYPD complaints and yearly loads of Census ACS and NJ crime data | 10,498,545 complaints, Jan 2006 to Sep 2026 (249 months, 260 MB); 2,327 NYC tracts and 564 NJ municipalities; NJ crime counts for 472 to 487 towns a year, 2020 to 2024 | First run loaded 249 months, second run only 3 (147,032 rows). 1,106 rows repeat a complaint number in the source, to be removed in the Spark step |
 
 ## Data sources
 
@@ -97,3 +105,5 @@ Crime data: NYPD Complaint Data [Historic](https://data.cityofnewyork.us/d/qgea-
 [Current](https://data.cityofnewyork.us/d/5uac-w243), NYC Open Data.
 
 Population, income and rent: American Community Survey 5-year estimates, U.S. Census Bureau.
+
+NJ crime: [Uniform Crime Reports](https://njsp.njoag.gov/crime-reports/), New Jersey State Police.

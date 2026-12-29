@@ -5,7 +5,8 @@
 #   docker compose --profile kafka --profile spark up -d   everything
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:3.4.1
+  build: .
+  image: rental-airflow:3.4.1
   env_file: .env
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
