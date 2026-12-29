@@ -37,7 +37,7 @@ TABLES: dict[str, tuple] = {
         ("report_year", "int", YEARS),
     ),
     "crime_by_neighborhood": (
-        "nta_code string, month date, felonies bigint, misdemeanors bigint, "
+        "nta_code string, month date, felonies bigint, home_felonies bigint, misdemeanors bigint, "
         "violations bigint, total bigint",
         None,
     ),

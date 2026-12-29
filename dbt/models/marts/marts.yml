@@ -1,0 +1,152 @@
+version: 2
+models:
+  - name: dim_area
+    description: One row per NYC neighborhood (NTA) or NJ municipality
+    columns:
+      - name: area_id
+        description: NTA code in NYC, Census geoid in NJ
+        data_tests: [not_null, unique]
+      - name: area_name
+        data_tests: [not_null]
+      - name: state
+        data_tests:
+          - accepted_values:
+              arguments: {values: [NY, NJ]}
+      - name: population
+        data_tests: [not_null]
+
+  - name: fct_rent_monthly
+    description: Rent per area and month, from Zillow ZIP code rents weighted by shared land
+    data_tests:
+      - unique_together:
+          arguments: {columns: [area_id, month]}
+    columns:
+      - name: area_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_id}
+      - name: rent_index
+        data_tests:
+          - between:
+              arguments: {low: 500, high: 20000}
+      - name: rent_coverage
+        data_tests:
+          - between:
+              arguments: {low: 0, high: 1.000001}
+
+  - name: fct_crime_monthly
+    description: NYC complaints per neighborhood and month
+    data_tests:
+      - unique_together:
+          arguments: {columns: [area_id, month]}
+    columns:
+      - name: area_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_id}
+
+  - name: fct_crime_yearly
+    description: Offenses per area and year. The definition of an offense differs by state.
+    data_tests:
+      - unique_together:
+          arguments: {columns: [area_id, report_year]}
+    columns:
+      - name: area_id
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_id}
+      - name: months_reported
+        data_tests:
+          - between:
+              arguments: {low: 1, high: 12}
+
+  - name: area_scores
+    description: >
+      Score from 0 to 100 per area. Safety compares an area only with others in the same
+      state. Areas without enough data have no score, and not_scored_reason says why.
+    columns:
+      - name: area_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments: {to: ref('dim_area'), field: area_id}
+      - name: overall_score
+        data_tests:
+          - between:
+              arguments: {low: 0, high: 100}
+      - name: affordability_score
+        data_tests:
+          - between:
+              arguments: {low: 0, high: 100}
+      - name: safety_score
+        data_tests:
+          - between:
+              arguments: {low: 0, high: 100}
+
+unit_tests:
+  - name: rent_is_weighted_by_shared_land
+    model: fct_rent_monthly
+    given:
+      - input: ref('int_area_zips')
+        rows:
+          - {area_id: A, zip_code: "1", land_m2: 300}
+          - {area_id: A, zip_code: "2", land_m2: 100}
+          - {area_id: A, zip_code: no rent, land_m2: 400}
+      - input: ref('stg_rent')
+        rows:
+          - {zip_code: "1", month: 2026-11-30, rent_index: 2000}
+          - {zip_code: "2", month: 2026-11-30, rent_index: 4000}
+    expect:
+      rows:
+        - {area_id: A, month: 2026-11-30, rent_index: 2500, rent_coverage: 0.5}
+
+  - name: cheap_and_safe_wins_and_missing_data_gets_no_score
+    model: area_scores
+    given:
+      - input: ref('dim_area')
+        rows:
+          - {area_id: good, area_name: a, state: NJ, is_residential: true, population: 10000}
+          - {area_id: bad, area_name: b, state: NJ, is_residential: true, population: 10000}
+          - {area_id: partial, area_name: c, state: NJ, is_residential: true, population: 10000}
+          - {area_id: no police, area_name: d, state: NJ, is_residential: true, population: 10000}
+          - {area_id: no thefts, area_name: f, state: NJ, is_residential: true, population: 10000}
+          - {area_id: park, area_name: e, state: NY, is_residential: false, population: 0}
+      - input: ref('int_area_rent')
+        rows:
+          - {area_id: good, rent: 2000, rent_growth_12m: 0.01, rent_coverage: 1, growth_coverage: 1}
+          - {area_id: bad, rent: 4000, rent_growth_12m: 0.09, rent_coverage: 1, growth_coverage: 1}
+          - {area_id: partial, rent: 1000, rent_growth_12m: 0.0, rent_coverage: 1, growth_coverage: 1}
+          - {area_id: no thefts, rent: 1000, rent_growth_12m: 0.0, rent_coverage: 1, growth_coverage: 1}
+          - {area_id: no police, rent: 1000, rent_growth_12m: 0.0, rent_coverage: 1, growth_coverage: 1}
+      - input: ref('int_area_crime')
+        rows:
+          - {area_id: good, offenses: 50, months_reported: 12, thefts: 30}
+          - {area_id: bad, offenses: 500, months_reported: 12, thefts: 300}
+          - {area_id: partial, offenses: 1, months_reported: 4, thefts: 1}
+          - {area_id: no thefts, offenses: 2, months_reported: 12, thefts: 0}
+    expect:
+      rows:
+        - {area_id: good, overall_score: 100, overall_rank: 1, not_scored_reason: null}
+        - {area_id: bad, overall_score: 0, overall_rank: 2, not_scored_reason: null}
+        - {area_id: partial, overall_score: null, overall_rank: null, not_scored_reason: Police reported less than 12 months}
+        - {area_id: no police, overall_score: null, overall_rank: null, not_scored_reason: No police department of its own}
+        - {area_id: no thefts, overall_score: null, overall_rank: null, not_scored_reason: Police report looks incomplete}
+        - {area_id: park, overall_score: null, overall_rank: null, not_scored_reason: Not a residential area}
+
+  - name: growth_coverage_counts_only_land_with_old_rent
+    model: int_area_rent
+    given:
+      - input: ref('int_area_zips')
+        rows:
+          - {area_id: A, zip_code: own zip, land_m2: 900}
+          - {area_id: A, zip_code: neighbor, land_m2: 100}
+      - input: ref('stg_rent')
+        rows:
+          - {zip_code: own zip, month: 2026-11-30, rent_index: 1500}
+          - {zip_code: neighbor, month: 2026-11-30, rent_index: 2200}
+          - {zip_code: neighbor, month: 2025-11-30, rent_index: 2000}
+    expect:
+      rows:
+        - {area_id: A, rent: 1570, rent_coverage: 1, growth_coverage: 0.1}

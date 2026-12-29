@@ -123,6 +123,13 @@ def by_neighborhood(df: DataFrame) -> DataFrame:
         .groupBy("nta_code", F.trunc("report_date", "month").alias("month"))
         .agg(
             count_of("felony").alias("felonies"),
+            # Inside homes the victims are mostly residents, so this rate per resident is
+            # fair even where many visitors come during the day
+            F.count(
+                F.when(
+                    (F.col("category") == "felony") & F.col("premises").startswith("RESIDENCE"), 1
+                )
+            ).alias("home_felonies"),
             count_of("misdemeanor").alias("misdemeanors"),
             count_of("violation").alias("violations"),
             F.count("*").alias("total"),

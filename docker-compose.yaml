@@ -26,6 +26,7 @@ x-airflow-common: &airflow-common
     - ./include:/opt/airflow/include
     - ./scripts:/opt/airflow/scripts
     - ./spark:/opt/airflow/spark
+    - ./dbt:/opt/airflow/dbt
     - ./keys:/opt/airflow/keys:ro
     - ./plugins:/opt/airflow/plugins
     - ./logs:/opt/airflow/logs

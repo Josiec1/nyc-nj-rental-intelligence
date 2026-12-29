@@ -99,7 +99,13 @@ def test_points_get_the_right_neighborhood(spark):
 
 
 def test_whole_job(spark, tmp_path):
-    data = raw(spark, {}, {}, {"cmplnt_num": "2", "law_cat_cd": "VIOLATION"}, {"cmplnt_num": "3"})
+    data = raw(
+        spark,
+        {},
+        {},
+        {"cmplnt_num": "2", "law_cat_cd": "VIOLATION", "prem_typ_desc": "RESIDENCE-HOUSE"},
+        {"cmplnt_num": "3", "prem_typ_desc": "RESIDENCE - APT. HOUSE"},
+    )
     data.write.parquet(str(tmp_path / "raw" / "report_month=2026-01"))
     boundaries = tmp_path / "nta.geojson"
     boundaries.write_text(json.dumps({"features": FEATURES}))
@@ -112,3 +118,4 @@ def test_whole_job(spark, tmp_path):
     counts = spark.read.parquet(str(tmp_path / "out" / "by_neighborhood")).collect()
     assert len(counts) == 1
     assert (counts[0]["felonies"], counts[0]["violations"], counts[0]["total"]) == (2, 1, 3)
+    assert counts[0]["home_felonies"] == 1

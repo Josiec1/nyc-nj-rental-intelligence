@@ -1,0 +1,19 @@
+rental:
+  target: snowflake
+  outputs:
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', '') }}"
+      user: RENTAL_LOADER
+      private_key_path: "{{ env_var('SNOWFLAKE_KEY_FILE', '/opt/airflow/keys/snowflake_key.p8') }}"
+      role: RENTAL_ROLE
+      warehouse: RENTAL_WH
+      database: RENTAL
+      schema: ANALYTICS
+      threads: 4
+    # A local database for tests, without a Snowflake account
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'target/rental.duckdb') }}"
+      schema: analytics
+      threads: 4

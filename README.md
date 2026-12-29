@@ -3,9 +3,9 @@
 A data platform that combines rent, crime, census and subway data to score
 neighborhoods in New York City and New Jersey.
 
-**Status:** phase 3 of 6. Rent, crime and census data load into S3, and a Spark job finds the
-neighborhood of each NYPD complaint. The results can be queried with SQL in Athena.
-Everything else is planned.
+**Status:** phase 4 of 6. Rent, crime and census data load into S3, a Spark job finds the
+neighborhood of each NYPD complaint, and dbt models in Snowflake turn the data into a
+score for each area. Streaming subway data and the dashboard are planned.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ flowchart LR
     SS -.-> S3
     S3 --> SP[PySpark] --> S3
     S3 --> G[Glue + Athena]
-    S3 -.-> D[Snowflake + dbt] -.-> ST[Streamlit]
+    S3 --> D[Snowflake + dbt] -.-> ST[Streamlit]
 ```
 
 Solid lines are built. Dotted lines are planned.
@@ -60,6 +60,12 @@ KEY=$(grep -v 'PUBLIC KEY' keys/snowflake_key.pub | tr -d '\n')
 sed "s|'PUBLIC_KEY_HERE'|'$KEY'|" infra/snowflake_setup.sql | pbcopy
 ```
 
+### Order of the DAGs
+
+1. The five that download data, then `zip_areas` and `crime_by_neighborhood`
+2. `athena_tables` and `snowflake_load`
+3. `area_scores` starts by itself when `snowflake_load` has finished
+
 ## Tests
 
 ```bash
@@ -67,6 +73,27 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -r requirements-dev.txt
 pytest && ruff check .
 ```
+
+## Scores
+
+`ANALYTICS.AREA_SCORES` has one row for each NYC neighborhood and NJ town.
+
+| Part | Weight | Measured by |
+| --- | --- | --- |
+| Affordability | 45% | Typical rent (Zillow ZORI) |
+| Safety | 40% | NYC: half all felonies, half felonies inside homes. NJ: serious crimes in the yearly report. Both per 1,000 residents |
+| Stability | 15% | Rent growth over 12 months |
+
+Each part is the percentage of areas that do worse. The weights are a choice, not a fact:
+they are variables in `dbt/dbt_project.yml`. An area gets no score, but a reason, if it
+is not residential, has fewer than 1,000 residents, has no believable police data for a
+full year, or if Zillow covers less than half of its land, now or a year ago.
+
+The models: `staging` cleans up the names and types, `intermediate` brings ZIP codes and
+tracts to the same areas, and `marts` has `dim_area`, the `fct_` tables and the scores.
+`dbt build` also runs 30 data tests and 3 unit tests.
+
+Known limits: towns that share a ZIP code share its rent, and NJ police counts are from 2024.
 
 ## Data layout
 
@@ -119,6 +146,15 @@ state/nypd_complaints.json                                     watermark: last m
 - **Unknown is not zero.** NJ towns without their own police are left out instead of
   shown as crime free, and `months_reported` marks departments that sent only part of
   a year.
+- **Safety is only compared within a state.** The two states count different offenses, so
+  a safety score says how an area compares with others in NYC, or with others in NJ.
+- **Crimes inside homes count extra in NYC.** Areas with many visitors, such as Midtown,
+  have a high crime rate per resident. Crimes inside homes say more about living there.
+- **ZIP codes are weighted by shared land.** Rents come per ZIP code, which does not match
+  neighborhoods or towns. Each area gets the average of its ZIP codes, weighted by the
+  land they share.
+- **Merged towns are moved, not dropped.** The ZIP code borders are from 2020, and Pine
+  Valley, NJ became part of Pine Hill in 2022. A dbt seed adds its land to Pine Hill.
 - **LocalExecutor.** One machine does not need Celery, Redis and separate workers.
 
 ## Build log
@@ -128,6 +164,7 @@ state/nypd_complaints.json                                     watermark: last m
 | 1 | Airflow DAG loads Zillow rent data to S3 | 21,935 rows, 391 ZIP codes (NJ 239, NYC 152), Jan 2015 to Nov 2026 | Only about 39% of ZIP-month pairs have a value, because Zillow leaves months without enough data blank |
 | 2 | Incremental load of NYPD complaints and yearly loads of Census ACS and NJ crime data | 10,498,545 complaints, Jan 2006 to Sep 2026 (249 months, 260 MB); 2,327 NYC tracts and 564 NJ municipalities; NJ crime counts for 472 to 487 towns a year, 2020 to 2024 | First run loaded 249 months, second run only 3 (147,032 rows). 1,106 rows repeat a complaint number in the source, to be removed in the Spark step |
 | 3 | PySpark job cleans NYPD complaints, removes duplicates and finds the neighborhood of each one; 7 Glue tables make the data queryable with SQL in Athena | 10,497,439 complaints, 99.99% matched to 257 neighborhoods, in 1.9 minutes on a laptop | Only 198,141 different locations, so each one is tested once instead of 10 million checks. 508 rows have no coordinates and 955 fall outside every neighborhood |
+| 4 | 7 tables loaded into Snowflake; 12 dbt models, 1 seed, 30 data tests and 3 unit tests turn them into scores | 285 of 826 areas scored (152 NYC neighborhoods, 133 NJ towns), dbt build in 11 seconds | A test found rents for Pine Valley, a town that merged into Pine Hill in 2022. Matawan reported 0 thefts for two years, so it gets no score. Some towns took their rent growth from a small piece of the ZIP code next door, so old rents must now cover half of the land too |
 
 ## Data sources
 

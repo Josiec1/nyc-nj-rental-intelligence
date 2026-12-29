@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 import boto3
 import pandas as pd
-from airflow.sdk import dag, task
+from airflow.sdk import Asset, dag, task
 
 from include import s3 as s3_files
 from include import snowflake_db
@@ -63,7 +63,7 @@ def snowflake_load():
             raise RuntimeError(f"{table}: {len(df)} rows in S3, but {rows} in Snowflake")
         return f"{table}: {rows:,} rows"
 
-    @task
+    @task(outlets=[Asset("snowflake_raw")])  # starts area_scores
     def summarize(results: list[str]) -> None:
         print("\n" + "\n".join(results))
 

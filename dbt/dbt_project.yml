@@ -1,0 +1,28 @@
+name: rental
+version: "1.0"
+profile: rental
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  rental:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  rental:
+    merged_towns:
+      +column_types: {old_geoid: varchar(10), new_geoid: varchar(10)}
+
+vars:
+  # How much each part counts in the overall score. They must add up to 1.
+  weight_affordability: 0.45
+  weight_safety: 0.40
+  weight_stability: 0.15
+  # An area gets no score below these limits
+  min_population: 1000        # rates per resident jump around in tiny places
+  min_rent_coverage: 0.5      # share of the land that needs rent data, both now and a year ago
