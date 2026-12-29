@@ -14,7 +14,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import boto3
-from airflow.sdk import Param, dag, get_current_context, task
+from airflow.sdk import Asset, Param, dag, get_current_context, task
 
 from include import nypd
 
@@ -72,7 +72,7 @@ def nypd_complaints_incremental():
             rows += len(df)
         return {"rows": rows, "last_month": batch["months"][-1]}
 
-    @task
+    @task(outlets=[Asset("nypd_complaints_raw")])  # starts crime_by_neighborhood
     def advance_watermark(results: list[dict]) -> None:
         results = list(results)
         state = {

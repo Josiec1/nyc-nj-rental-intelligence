@@ -5,6 +5,8 @@ matplotlib
 openpyxl
 pandas
 pyarrow
+pyspark==4.1.4  # the Spark tests also need Java 17 or 21, and are skipped without it
 pytest
 requests
 ruff
+shapely

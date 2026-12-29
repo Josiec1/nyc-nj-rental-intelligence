@@ -2,7 +2,7 @@
 # CeleryExecutor + Redis + worker replaced by LocalExecutor to save memory.
 #
 #   docker compose up -d                                   Airflow only
-#   docker compose --profile kafka --profile spark up -d   everything
+#   docker compose --profile kafka up -d                   Airflow and Kafka
 
 x-airflow-common: &airflow-common
   build: .
@@ -25,6 +25,7 @@ x-airflow-common: &airflow-common
     - ./dags:/opt/airflow/dags
     - ./include:/opt/airflow/include
     - ./scripts:/opt/airflow/scripts
+    - ./spark:/opt/airflow/spark
     - ./plugins:/opt/airflow/plugins
     - ./logs:/opt/airflow/logs
     - ./data:/opt/airflow/data
@@ -112,25 +113,6 @@ services:
     ports:
       - "127.0.0.1:8085:8080"
     depends_on: [redpanda]
-
-  # ---------- Spark, needed in phase 3 ----------
-  spark-master:
-    image: apache/spark:4.1.4-java17
-    profiles: [spark]
-    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host spark-master
-    ports:
-      - "127.0.0.1:7077:7077"
-      - "127.0.0.1:8081:8080"
-    volumes: &spark-volumes
-      - ./spark:/opt/project/spark
-      - ./data:/opt/project/data
-
-  spark-worker:
-    image: apache/spark:4.1.4-java17
-    profiles: [spark]
-    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker --cores 2 --memory 2g spark://spark-master:7077
-    volumes: *spark-volumes
-    depends_on: [spark-master]
 
 volumes:
   postgres-data:
