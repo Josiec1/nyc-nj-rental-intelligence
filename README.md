@@ -3,15 +3,16 @@
 A data platform that combines rent, crime, census and subway data to score
 neighborhoods in New York City and New Jersey.
 
-**Status:** phase 1 of 6. The rent pipeline is built; everything else is planned.
+**Status:** phase 2 of 6. Rent, NYC crime and census data load into S3; everything else is planned.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     Z[Zillow ZORI] --> A[Airflow]
-    N[NYC / NJ crime] -.-> A
-    C[Census ACS] -.-> A
+    N[NYPD complaints] --> A
+    C[Census ACS] --> A
+    J[NJ crime totals] -.-> A
     M[MTA GTFS-Realtime] -.-> K[Kafka API / Redpanda] -.-> SS[Spark Structured Streaming]
     A --> S3[(S3: raw / clean)]
     SS -.-> S3
@@ -33,8 +34,9 @@ docker compose up -d        # first start downloads images
 docker compose exec airflow-scheduler python /opt/airflow/scripts/check_setup.py
 ```
 
-Open http://localhost:8080 (user `airflow`, password `airflow`) and unpause
-`zillow_rent_monthly`. Unpausing starts the most recent scheduled run by itself.
+Open http://localhost:8080 (user `airflow`, password `airflow`) and unpause the
+DAGs. Unpausing starts the most recent scheduled run by itself. The first run of
+`nypd_complaints_incremental` backfills everything since 2006 and takes much longer.
 
 To also start Kafka and Spark: `docker compose --profile kafka --profile spark up -d`
 
@@ -57,6 +59,10 @@ pytest && ruff check .
 ```
 raw/zillow_zori/snapshot_month=YYYY-MM/zori_zip.csv            original file, all US ZIPs
 clean/zillow_zori/snapshot_month=YYYY-MM/zori_nyc_nj.parquet   one row per ZIP per month
+raw/nypd_complaints/report_month=YYYY-MM/complaints.parquet    one row per complaint, as received
+raw/census_acs/acs_year=YYYY/responses.json                    original API answers
+clean/census_acs/acs_year=YYYY/acs.parquet                     one row per NYC tract or NJ town
+state/nypd_complaints.json                                     watermark: last month loaded
 ```
 
 ## Design decisions
@@ -65,6 +71,15 @@ clean/zillow_zori/snapshot_month=YYYY-MM/zori_nyc_nj.parquet   one row per ZIP p
   snapshot per month keeps earlier versions, and re-running overwrites the same keys.
 - **The raw layer keeps the original CSV.** If the transform has a bug, the clean
   layer can be rebuilt without downloading again.
+- **Watermark plus partition overwrite for crime data.** A small state file in S3 records
+  the last month loaded. Each run loads the months after it, and each month overwrites
+  its own partition, so a retry cannot create duplicates. The watermark only moves after
+  every month has succeeded.
+- **Three months of lookback.** Recent complaints can still be added or corrected, so
+  each run loads the last three months again.
+- **Row counts are checked against the source.** A month is only written if the number
+  of downloaded rows matches `count(*)` in the API.
+- **No suspect or victim details.** The score does not need them, so they are not stored.
 - **LocalExecutor.** One machine does not need Celery, Redis and separate workers.
 
 ## Build log
@@ -72,7 +87,13 @@ clean/zillow_zori/snapshot_month=YYYY-MM/zori_nyc_nj.parquet   one row per ZIP p
 | Phase | What was done | Data volume | Problems and fixes |
 | --- | --- | --- | --- |
 | 1 | Airflow DAG loads Zillow rent data to S3 | 21,935 rows, 391 ZIP codes (NJ 239, NYC 152), Jan 2015 to Nov 2026 | Only about 39% of ZIP-month pairs have a value, because Zillow leaves months without enough data blank |
+| 2 | Incremental load of NYPD complaints and yearly load of Census ACS data | 10,498,545 complaints, Jan 2006 to Sep 2026 (249 months, 260 MB); 2,327 NYC tracts and 564 NJ municipalities | First run loaded 249 months, second run only 3 (147,032 rows). 1,106 rows repeat a complaint number in the source, to be removed in the Spark step |
 
 ## Data sources
 
 Rent data: Zillow Observed Rent Index (ZORI), [Zillow Research](https://www.zillow.com/research/data/).
+
+Crime data: NYPD Complaint Data [Historic](https://data.cityofnewyork.us/d/qgea-i56i) and
+[Current](https://data.cityofnewyork.us/d/5uac-w243), NYC Open Data.
+
+Population, income and rent: American Community Survey 5-year estimates, U.S. Census Bureau.

@@ -9,6 +9,7 @@ import sys
 import boto3
 import requests
 
+from include import nypd
 from include.zori import ZORI_URL
 
 
@@ -34,7 +35,7 @@ def check_s3() -> str:
 def check_census() -> str:
     key = os.environ.get("CENSUS_API_KEY")
     if not key:
-        return "no key yet (fine for phase 1)"
+        raise RuntimeError("CENSUS_API_KEY is empty in .env")
     try:
         r = requests.get(
             "https://api.census.gov/data/2023/acs/acs5",
@@ -48,8 +49,27 @@ def check_census() -> str:
     return "key works"
 
 
+def check_nyc() -> str:
+    s = nypd.api_session()
+    found = []
+    for name, dataset in [("historic", nypd.HISTORIC), ("current", nypd.CURRENT)]:
+        month = nypd.latest_month(s, dataset)
+        # One row with every column we need: fails if a column was renamed
+        params = {"$select": ",".join(nypd.COLUMNS), "$limit": 1}
+        nypd._get(s, dataset, "json", params)
+        found.append(f"{name} up to {month} ({nypd.count_month(s, dataset, month):,} rows)")
+    token = "with token" if os.environ.get("NYC_APP_TOKEN") else "no token"
+    return ", ".join(found) + f", {token}"
+
+
 failed = False
-for name, check in [("Zillow", check_zillow), ("S3", check_s3), ("Census", check_census)]:
+CHECKS = [
+    ("Zillow", check_zillow),
+    ("S3", check_s3),
+    ("Census", check_census),
+    ("NYC Open Data", check_nyc),
+]
+for name, check in CHECKS:
     try:
         print(f"[ OK ] {name}: {check()}")
     except Exception as e:
