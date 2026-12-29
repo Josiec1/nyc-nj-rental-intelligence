@@ -9,7 +9,7 @@ import sys
 import boto3
 import requests
 
-from include import nypd
+from include import nypd, snowflake_db
 from include.zori import ZORI_URL
 
 
@@ -62,12 +62,21 @@ def check_nyc() -> str:
     return ", ".join(found) + f", {token}"
 
 
+def check_snowflake() -> str:
+    if not os.environ.get("SNOWFLAKE_ACCOUNT"):
+        return "not set up yet (needed from phase 4)"
+    with snowflake_db.connect() as connection, connection.cursor() as cursor:
+        role, warehouse = cursor.execute("SELECT current_role(), current_warehouse()").fetchone()
+    return f"signed in as {role}, warehouse {warehouse}"
+
+
 failed = False
 CHECKS = [
     ("Zillow", check_zillow),
     ("S3", check_s3),
     ("Census", check_census),
     ("NYC Open Data", check_nyc),
+    ("Snowflake", check_snowflake),
 ]
 for name, check in CHECKS:
     try:

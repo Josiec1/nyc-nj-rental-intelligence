@@ -47,6 +47,19 @@ To also start Kafka: `docker compose --profile kafka up -d`
 | Airflow | http://localhost:8080 |
 | Redpanda Console | http://localhost:8085 |
 
+### Snowflake
+
+Programs sign in with a key pair. This makes the keys and copies the setup script, with
+the public key filled in, to the clipboard (Mac). Paste it into a Snowflake worksheet and
+choose Run All, then put the account name it shows in `.env`.
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -nocrypt -out keys/snowflake_key.p8
+openssl rsa -in keys/snowflake_key.p8 -pubout -out keys/snowflake_key.pub
+KEY=$(grep -v 'PUBLIC KEY' keys/snowflake_key.pub | tr -d '\n')
+sed "s|'PUBLIC_KEY_HERE'|'$KEY'|" infra/snowflake_setup.sql | pbcopy
+```
+
 ## Tests
 
 ```bash
@@ -69,6 +82,7 @@ raw/nyc_boundaries/                                            neighborhood shap
 clean/nyc_neighborhoods/, clean/nyc_tract_to_nta/              the same as tables
 clean/nypd_complaints/report_year=YYYY/                        one row per complaint, with neighborhood
 clean/crime_by_neighborhood/                                   counts per neighborhood and month
+clean/zip_areas/                                               land shared by ZIP codes and tracts or towns
 state/nypd_complaints.json                                     watermark: last month loaded
 ```
 
